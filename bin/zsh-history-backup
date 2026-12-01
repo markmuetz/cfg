@@ -1,0 +1,56 @@
+#!/bin/sh
+# Copy ~/.zsh_history to a dated backup, and warn if it has shrunk or been
+# recreated since the last run.
+#
+# Run weekly on lapsedpacifist by a launchd agent (see computer_setup:
+# lapsedpacifist/launchd/). Written after the history was wiped on 2026-12-01
+# for no reason we could find: the log is there to date the next one.
+#
+# Backups: ~/.local/share/zsh-history-backups/zsh_history.YYYY-MM-DD (never
+# overwritten, never pruned; history files are small). Log: backup.log there.
+
+set -eu
+
+hist="${HISTFILE:-$HOME/.zsh_history}"
+dir="$HOME/.local/share/zsh-history-backups"
+log="$dir/backup.log"
+today=$(date +%F)
+
+mkdir -p "$dir"
+chmod 700 "$dir"
+
+warn() {
+    echo "$(date '+%F %T') WARNING: $*" >> "$log"
+    if command -v osascript >/dev/null 2>&1; then
+        osascript -e "display notification \"$*\" with title \"zsh history backup\"" || true
+    fi
+}
+
+if [ ! -f "$hist" ]; then
+    warn "$hist does not exist"
+    exit 1
+fi
+
+lines=$(wc -l < "$hist" | tr -d ' ')
+# Creation (birth) time: a new value means the file was replaced, not appended to.
+birth=$(stat -f '%SB' -t '%F %T' "$hist" 2>/dev/null || stat -c '%w' "$hist")
+
+# Compare with the previous run's log line: "... lines=N birth=..."
+prev=$(grep ' lines=' "$log" 2>/dev/null | tail -1 || true)
+if [ -n "$prev" ]; then
+    prev_lines=$(echo "$prev" | sed -n 's/.* lines=\([0-9]*\).*/\1/p')
+    prev_birth=$(echo "$prev" | sed -n 's/.* birth=\(.*\)$/\1/p')
+    if [ -n "$prev_lines" ] && [ "$lines" -lt "$prev_lines" ]; then
+        warn "history shrank from $prev_lines to $lines lines; older backups are in $dir"
+    fi
+    if [ -n "$prev_birth" ] && [ "$birth" != "$prev_birth" ]; then
+        warn "history file was recreated (was born $prev_birth, now $birth)"
+    fi
+fi
+
+dest="$dir/zsh_history.$today"
+if [ ! -e "$dest" ]; then
+    (umask 077; cp -p "$hist" "$dest")
+fi
+
+echo "$(date '+%F %T') backup=$(basename "$dest") lines=$lines birth=$birth" >> "$log"
