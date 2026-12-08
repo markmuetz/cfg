@@ -58,11 +58,16 @@ let g:fortran_have_tabs = 1
 let g:fortran_more_precise = 1
 let g:fortran_do_enddo = 1
 
-" Python linting as you type, via ALE + ruff (does nothing where ruff is not
-" installed). :ALEFix applies ruff's fixes and formatting on demand -- not on
-" save, where reformatting a whole existing file would bury the real change.
+" Python linting via ALE + ruff (does nothing where ruff is not installed).
+" :ALEFix applies ruff's fixes and formatting on demand -- not on save, where
+" reformatting a whole existing file would bury the real change.
 let g:ale_linters = {'python': ['ruff']}
 let g:ale_fixers = {'python': ['ruff', 'ruff_format']}
+" ALE lints (every filetype) only on opening and saving a file, not as you type
+" or on leaving insert mode: linting long .tex files (chktex, lacheck) on every
+" change made typing lag. These settings are global in ALE, not per filetype.
+let g:ale_lint_on_text_changed = 'never'
+let g:ale_lint_on_insert_leave = 0
 
 " F2's file tree is Vim's built-in netrw.
 let g:netrw_liststyle = 3       " tree view
