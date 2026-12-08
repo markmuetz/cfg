@@ -42,6 +42,7 @@ Usage:
     extract-comments paper.pdf --print       # and prints it
     extract-comments paper.pdf --skip-bare   # leave out marks with no comment
     extract-comments paper.pdf --review      # also ./paper_review.md
+    extract-comments paper.pdf --all-quotes  # quote every text mark, long ones as "a b c … x y z"
 
 Needs uv (it runs as a uv script and fetches PyMuPDF on first use).
 Tests: ~/bin/tests/extract_comments/test_extract_comments.py (needs pdflatex).
@@ -55,6 +56,8 @@ it follows. Tested on a line-numbered LaTeX fixture annotated with PyMuPDF.
 highlights and the "near" text of notes and boxes were dropped, so that a
 report built from the output carries only line numbers and MM's own words;
 then short marks (up to five words) quoted again, also at MM's request.
+2026-12-01: --all-quotes added at MM's request: every text mark quoted, and
+quotes over ten words cut to their first and last three words.
 """
 import argparse
 import re
@@ -71,6 +74,8 @@ SKIP = {"Link", "Widget", "Popup"}
 MARKUP = {"Highlight", "Underline", "StrikeOut", "Squiggly"}
 QUOTED = {"StrikeOut"}         # marks whose text is always quoted
 SHORT_QUOTE = 5                # other text marks are quoted up to this many words
+LONG_QUOTE = 10                # with --all-quotes, a longer quote is cut to its ends:
+QUOTE_ENDS = 3                 # "first three words … last three words"
 KIND = {"Text": "Note", "FreeText": "Text box", "Highlight": "Highlight",
         "Underline": "Underline", "StrikeOut": "Strike-out", "Squiggly": "Squiggly",
         "Caret": "Insert", "Ink": "Drawing", "Square": "Box", "Circle": "Circle",
@@ -200,13 +205,24 @@ def quoted_text(page, annot, words):
     return join_words(sorted(hit, key=lambda w: (w[5], w[6], w[7])))
 
 
-def quote_for(kind, page, annot, words):
+def quote_for(kind, page, annot, words, all_quotes=False):
     """The text a mark quotes: always for a strike-out; for a highlight,
-    underline or squiggle only when it is short (up to SHORT_QUOTE words)."""
+    underline or squiggle only when it is short (up to SHORT_QUOTE words).
+    With all_quotes, every text mark is quoted, cut short past LONG_QUOTE words."""
     if kind not in MARKUP:
         return ""
     q = quoted_text(page, annot, words)
+    if all_quotes:
+        return abbreviate(q)
     return q if kind in QUOTED or len(q.split()) <= SHORT_QUOTE else ""
+
+
+def abbreviate(text):
+    """Text of more than LONG_QUOTE words -> 'first three … last three'."""
+    w = text.split()
+    if len(w) <= LONG_QUOTE:
+        return text
+    return " ".join(w[:QUOTE_ENDS]) + " \u2026 " + " ".join(w[-QUOTE_ENDS:])
 
 
 def join_words(words):
@@ -233,7 +249,7 @@ def page_words(page):
                        for r, t in boxes)]
 
 
-def extract(path, drawings=False, debug=None):
+def extract(path, drawings=False, debug=None, all_quotes=False):
     doc = pymupdf.open(path)
     numbers = margin_numbers(doc, debug)
     comments = []
@@ -259,7 +275,7 @@ def extract(path, drawings=False, debug=None):
             c = Comment(pno, KIND.get(kind, kind), min(ya, yb), max(ya, yb), r.x0,
                         info.get("title", "").strip(), when(info),
                         (info.get("content") or "").strip(),
-                        quote_for(kind, page, annot, words),
+                        quote_for(kind, page, annot, words, all_quotes),
                         annot.xref, getattr(annot, "irt_xref", 0) or 0, (r.x0, r.y0, r.x1, r.y1))
             comments.append(c)
     by_xref = {c.xref: c for c in comments}
@@ -457,6 +473,10 @@ def main():
     ap.add_argument("--print", action="store_true", help="also print the markdown")
     ap.add_argument("--drawings", action="store_true",
                     help="include freehand drawings (pen strokes), left out by default")
+    ap.add_argument("--all-quotes", action="store_true",
+                    help=f"quote the text of every highlight, underline, squiggle and strike-out; "
+                         f"quotes over {LONG_QUOTE} words are cut to their first and last "
+                         f"{QUOTE_ENDS} words ('a b c … x y z')")
     ap.add_argument("--skip-bare", action="store_true",
                     help="leave out highlights and other marks that have no comment text")
     ap.add_argument("--debug-lines", action="store_true",
@@ -467,7 +487,7 @@ def main():
                          "(tag them M:, m: or t: for major, minor, technical)")
     args = ap.parse_args()
     debug = [] if args.debug_lines else None
-    top, numbered, total = extract(args.file, args.drawings, debug)
+    top, numbered, total = extract(args.file, args.drawings, debug, args.all_quotes)
     if debug is not None:
         print("\n".join(debug), file=sys.stderr)
     md = to_markdown(args.file, top, numbered, total, args.skip_bare)

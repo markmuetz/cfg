@@ -138,6 +138,7 @@ class TestExtractComments(unittest.TestCase):
             cls.md[name] = run(d / f"{name}.pdf")
         cls.md["every-skip"] = run(d / "every.pdf", "--skip-bare")
         cls.md["every-drawings"] = run(d / "every.pdf", "--drawings")
+        cls.md["every-all-quotes"] = run(d / "every.pdf", "--all-quotes")
         with tempfile.TemporaryDirectory() as out:
             subprocess.run([str(TOOL), str(d / "every.pdf"), "-o", out, "--review"],
                            check=True, capture_output=True)
@@ -221,10 +222,28 @@ class TestExtractComments(unittest.TestCase):
         for text in ("grid spacing", "near:", "described by"):
             self.assertNotIn(text, rv)
 
+    def test_all_quotes(self):
+        md = self.md["every-all-quotes"]
+        # The eight-word highlight is now quoted in full; the rest are as before.
+        self.assertIn("  > 10 km grid spacing is used in all simulations\n  Which model?", md)
+        self.assertIn("  > Zipser (1977)\n  Check the year.", md)
+        self.assertIn('  t: "Cold pools organise (hereafter RCEMIP)" \u2192 Rephrase.', md)
+        self.assertNotIn("Mapes, B. E.", md)              # a text box quotes nothing
+
     def test_skip_bare(self):
         md = self.md["every-skip"]
         self.assertEqual(len(comment_lines(md)), len(self.expected()) - 1)   # the bare highlight is gone
         self.assertIn("Check the year.", md)               # one with a comment stays
+
+
+class TestAbbreviate(unittest.TestCase):
+    def test_long_quotes_cut_to_ends(self):
+        spec = importlib.util.spec_from_loader("ec", importlib.machinery.SourceFileLoader("ec", str(TOOL)))
+        ec = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ec)
+        ten = " ".join(f"w{i}" for i in range(1, 11))
+        self.assertEqual(ec.abbreviate(ten), ten)                     # ten words: kept whole
+        self.assertEqual(ec.abbreviate(ten + " w11"), "w1 w2 w3 \u2026 w9 w10 w11")
 
 
 class TestShiftedColumn(unittest.TestCase):
