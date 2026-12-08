@@ -156,6 +156,13 @@ fi
 # GNU vs BSD flag differences are handled in .shrc.darwin.
 alias du-sort-dirs="du -h --max-depth=1|sort -hr"
 
+# Claude Code: one config dir per account. claude-work uses ~/.claude-work
+# (University Team account). claude-home runs with no CLAUDE_CONFIG_DIR, i.e. the
+# default ~/.claude + ~/.claude.json + the default keychain entry (personal
+# account). Work-only machines (JASMIN) just log ~/.claude in to the work account.
+alias claude-work='CLAUDE_CONFIG_DIR="$HOME/.claude-work" claude'
+alias claude-home='env -u CLAUDE_CONFIG_DIR claude'
+
 # --- Functions ------------------------------------------------------------
 
 # Set the terminal title.
