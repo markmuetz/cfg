@@ -31,21 +31,29 @@ https://github.com, so `git push` fails with "could not read Username" if
 `gh` is not on PATH -- that was the symptom on JASMIN.
 
 
-3. Global CLAUDE.md (not tracked in place -- copy it)
------------------------------------------------------
+3. Global CLAUDE.md, skills and the cfg check (symlinked from cfg)
+-------------------------------------------------------------------
 
-The canonical copy is `notes/claude/CLAUDE.md` (this directory). It tells
-Claude how to drive `cfg` (bare repo, run from `$HOME`, `add -f`, public
-repo), where shell config goes, and about pixi/gh.
+The canonical files are in this directory and tracked by cfg:
 
-    mkdir -p ~/.claude
-    cp ~/notes/claude/CLAUDE.md ~/.claude/CLAUDE.md
+- `CLAUDE.md`: the global instructions.
+- `skills/<name>/`: shared skills.
+- `time-estimates.md`: the log the CLAUDE.md estimates section points to.
+- `~/bin/cfg-check`: reports when cfg is dirty, unpushed or behind GitHub.
 
-If you edit `~/.claude/CLAUDE.md` on a machine, copy it back here and commit
-it with cfg (`cfg add -f notes/claude/CLAUDE.md` the first time only; it is
-tracked after that). Or symlink instead of copying so there is only one file:
+On each machine, for each Claude config dir (`~/.claude`, plus `~/.claude-work` on lapsedpacifist):
 
-    ln -sf ~/notes/claude/CLAUDE.md ~/.claude/CLAUDE.md
+    ln -sfn ../notes/claude/CLAUDE.md ~/.claude/CLAUDE.md
+    for s in ~/notes/claude/skills/*/; do s=$(basename "$s"); ln -sfn "../../notes/claude/skills/$s" ~/.claude/skills/$s; done
+
+and add the SessionStart hook to that dir's `settings.json`:
+
+    "hooks": { "SessionStart": [ { "hooks": [ { "type": "command",
+        "command": "$HOME/bin/cfg-check --hook 2>/dev/null || true", "timeout": 15 } ] } ] }
+
+Edits made through any of the symlinks change the tracked file: commit and push them with cfg, then pull on
+the other machines (`cfg-install` or `cfg merge --ff-only origin/main`). Set up this way on lapsedpacifist and
+JASMIN on 18 Dec 2026. Other skills (`globus`, `rsync-to-jasmin`, ...) are still separate copies per machine.
 
 
 4. Two accounts: work (University Team) and personal

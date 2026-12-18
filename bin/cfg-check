@@ -1,0 +1,49 @@
+#!/bin/sh
+# cfg-check: is the cfg dotfiles repo (bare repo ~/.cfg, work tree $HOME) in step with GitHub?
+#
+# Prints nothing if all is well. Otherwise prints a short report. Run by hand, or as a Claude Code
+# SessionStart hook with --hook, which wraps the report as JSON (a message for Mark, context for Claude).
+# Fetches from origin at most every 6 hours (stamp in ~/.cache), so session starts stay fast.
+
+G() { git --git-dir="$HOME/.cfg" --work-tree="$HOME" "$@"; }
+cd "$HOME" || exit 0
+[ -d "$HOME/.cfg" ] || exit 0
+
+stamp="$HOME/.cache/cfg-check-fetch"
+mkdir -p "$HOME/.cache"
+if [ -z "$(find "$stamp" -mmin -360 2>/dev/null)" ]; then
+    timeout 8 git --git-dir="$HOME/.cfg" fetch -q origin 2>/dev/null && touch "$stamp"
+fi
+
+msgs=""
+add() { msgs="${msgs}${msgs:+; }$1"; }
+
+dirty=$(G status --porcelain --untracked-files=no 2>/dev/null | awk '{print $2}' | head -5 | tr '\n' ' ')
+[ -n "$dirty" ] && add "uncommitted changes: ${dirty% }"
+ahead=$(G rev-list --count origin/main..HEAD 2>/dev/null || echo 0)
+[ "$ahead" -gt 0 ] 2>/dev/null && add "$ahead commit(s) not pushed"
+behind=$(G rev-list --count HEAD..origin/main 2>/dev/null || echo 0)
+[ "$behind" -gt 0 ] 2>/dev/null && add "$behind commit(s) on GitHub not pulled here"
+
+# Global CLAUDE.md copies should be symlinks to the tracked one.
+for f in "$HOME/.claude/CLAUDE.md" "$HOME/.claude-work/CLAUDE.md"; do
+    [ -e "$f" ] || continue
+    [ -L "$f" ] && continue
+    cmp -s "$f" "$HOME/notes/claude/CLAUDE.md" || add "${f#$HOME/} is a separate copy that differs from notes/claude/CLAUDE.md"
+done
+
+[ -z "$msgs" ] && exit 0
+host=$(cat "$HOME/.compname" 2>/dev/null || hostname -s)
+report="cfg on $host: $msgs."
+
+if [ "$1" = "--hook" ]; then
+    ctx="$report Mention this to Mark briefly at the start of your first reply and offer to fix it (commit and push, or merge --ff-only from origin, following the cfg section of the global CLAUDE.md). Don't act on it without his OK, and don't let it get in the way of what he asked."
+    if command -v jq >/dev/null 2>&1; then
+        jq -cn --arg m "$report" --arg c "$ctx" \
+            '{systemMessage: $m, hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $c}}'
+    else
+        echo "$ctx"
+    fi
+else
+    echo "$report"
+fi
